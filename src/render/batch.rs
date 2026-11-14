@@ -546,6 +546,15 @@ impl Batcher {
         }
         reallocated
     }
+
+    /// Release the GPU buffer backing the batch-info array.
+    ///
+    /// Only call when [`Self::is_empty()`] is true; otherwise the buffer holds
+    /// live data. The buffer is re-allocated by `write_batch_info_buffer()` on
+    /// the next non-empty frame.
+    pub fn deallocate_batch_info_buffer(&mut self) {
+        self.batch_info_buffer.deallocate();
+    }
 }
 
 /// Information that the [`EffectSorter`] maintains in order to sort each

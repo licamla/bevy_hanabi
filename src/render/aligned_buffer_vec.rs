@@ -355,6 +355,24 @@ impl<T: Pod + ShaderSize> AlignedBufferVec<T> {
     pub fn clear(&mut self) {
         self.values.clear();
     }
+
+    /// Release the underlying GPU buffer, returning its memory to the driver.
+     ///
+     /// The CPU-side `values` are preserved, and next [`Self::write_buffer()`]
+     /// re-allocates the GPU buffer and re-uploads the content.
+     pub fn deallocate(&mut self) {
+         if let Some(buffer) = self.buffer.take() {
+             trace!(
+                 "deallocate['{}']: releasing buffer #{:?} (capacity={})",
+                 self.safe_label(),
+                 buffer.id(),
+                 self.capacity,
+             );
+             buffer.destroy();
+         }
+         self.capacity = 0;
+     } 
+    
 }
 
 impl<T: Pod + ShaderSize> std::ops::Index<usize> for AlignedBufferVec<T> {
@@ -911,6 +929,28 @@ impl HybridAlignedBufferVec {
             self.is_stale = true;
         }
         self.values.clear();
+    }
+    /// Release the underlying GPU buffer, returning its memory to the driver.
+    ///
+    /// The CPU-side `values` and `free_rows` are preserved, and `is_stale` is
+    /// set so that the next `write_buffer()` re-allocates the GPU buffer and
+    /// re-uploads the content.
+    ///
+    /// This is intended for long periods of inactivity (e.g. no effect using
+    /// the buffer), to let GPU memory come back down. Calling this every frame
+    /// would defeat the purpose of the caching and cause allocation churn.
+    pub fn deallocate(&mut self) {
+        if let Some(buffer) = self.buffer.take() {
+            trace!(
+                "deallocate['{}']: releasing buffer #{:?} (capacity={}B)",
+                self.label.as_deref().unwrap_or(""),
+                buffer.id(),
+                self.capacity,
+            );
+            buffer.destroy();
+        }
+        self.capacity = 0;
+        self.is_stale = !self.values.is_empty();
     }
 }
 

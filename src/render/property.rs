@@ -795,7 +795,14 @@ impl PropertyCache {
             .min_binding_size()
             .get() as u32;
         let offset = cached_effect_properties.array_index * size;
-        Ok(buffer.free(offset, size))
+        let state: SlabState = buffer.free(offset, size);
+        // When the property buffer is entirely free, drop it (releasing the GPU
+        // buffer) and free the slot so it can be re-used by another allocation.
+        // Otherwise the slot would leak and never be reclaimed.
+        if state == SlabState::Free {
+            *entry = None;
+        }
+        Ok(state)
     }
 }
 

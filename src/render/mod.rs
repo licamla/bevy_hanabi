@@ -3235,6 +3235,7 @@ pub(crate) fn on_remove_cached_effect(
     query: Query<(Entity, &MainEntity, &CachedEffect)>,
     mut effect_cache: ResMut<EffectCache>,
     mut effect_bind_groups: ResMut<EffectBindGroups>,
+    mut sort_bind_groups: ResMut<SortBindGroups>,
 ) {
     #[cfg(feature = "trace")]
     let _span = bevy::log::info_span!("on_remove_cached_effect").entered();
@@ -3255,6 +3256,15 @@ pub(crate) fn on_remove_cached_effect(
         render_entity,
         main_entity,
     );
+
+    let slab_id = cached_effect.slab_id;
+    // Grab the buffer IDs *before* remove(), since remove() drops the slab
+    // on Free. The BufferId values remain valid because the buffers are still
+    // alive (referenced by bind groups) until we drop those bind groups below.
+    let buffer_ids = effect_cache
+        .get_slab(&slab_id)
+        .map(|slab| (slab.particle_buffer().id(), slab.indirect_index_buffer().id()));
+    
     let Ok(SlabState::Free) = effect_cache.remove(cached_effect) else {
         // Buffer was not affected, so all bind groups are still valid. Nothing
         // else to do.
@@ -3266,9 +3276,17 @@ pub(crate) fn on_remove_cached_effect(
         "=> GPU particle slab #{} gone, destroying its bind groups...",
         cached_effect.slab_id.index()
     );
-    effect_bind_groups
-        .particle_slabs
-        .remove(&cached_effect.slab_id);
+    let slab_id = cached_effect.slab_id;
+    // The particle slab is gone; drop all bind groups keyed by that slab.
+    effect_bind_groups.particle_slabs.remove(&slab_id);
+    // The metadata bind groups (init & update) are also keyed by slab ID,
+    // and reference the (now dead) slab's buffers. Release them eagerly so
+    // they don't linger until the next metadata buffer reallocation.
+    effect_bind_groups.init_metadata_bind_groups.remove(&slab_id);
+    effect_bind_groups.update_metadata_bind_groups.remove(&slab_id);
+    if let Some((particle_id, indirect_id)) = buffer_ids {
+         sort_bind_groups.remove_bind_groups_for_buffers(particle_id, indirect_id);
+     }
 }
 
 /// Observer raised when the [`CachedEffectMetadata`] component is removed, to
@@ -4863,6 +4881,10 @@ pub(crate) fn batch_effects(
             .allocate_slice(batcher.len() as u32);
         // We cleared the Batcher and just enqueued the first batches
         assert_eq!(di_base, 0);
+    } else {
+        effects_meta.spawner_buffer.deallocate();
+         effects_meta.dispatch_indirect_args_buffer.deallocate();
+         batcher.deallocate_batch_info_buffer();
     }
 
     // Once all batching for init/update is one, allocate the render "batches"
