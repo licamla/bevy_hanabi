@@ -624,6 +624,20 @@ impl ParticleSlab {
     }
 }
 
+
+impl Drop for ParticleSlab {
+    fn drop(&mut self) {
+        trace!(
+            "Dropping ParticleSlab: destroying particle_buffer #{:?} and indirect_buffer #{:?}",
+            self.particle_buffer.id(),
+            self.indirect_index_buffer.id(),
+        );
+        self.particle_buffer.destroy();
+        self.indirect_index_buffer.destroy();
+    }
+}
+
+
 /// A single cached effect in the [`EffectCache`].
 #[derive(Debug, Component)]
 pub(crate) struct CachedEffect {

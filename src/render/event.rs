@@ -601,8 +601,19 @@ impl EventCache {
         self.init_indirect_dispatch_buffer
             .prepare_buffers(render_device);
 
-        self.child_infos_buffer
-            .write_buffer(render_device, render_queue);
+        // If there's no parent effect at all, the child info buffer has no
+        // content this frame. Release its GPU buffer so its memory comes back
+        // down, and re-allocate lazily on the next frame with a parent effect.
+        // Only release once (check `buffer().is_some()`) to avoid no-op churn.
+        if self.child_infos_buffer.is_empty() {
+            if self.child_infos_buffer.buffer().is_some() {
+                trace!("EventCache: no child infos, releasing GPU buffer.");
+                self.child_infos_buffer.deallocate();
+            }
+        } else {
+            self.child_infos_buffer
+                .write_buffer(render_device, render_queue);
+        }
     }
 
     /// Schedule any pending buffer copy.

@@ -379,4 +379,33 @@ impl<T: Pod + ShaderType + ShaderSize> GpuBuffer<T> {
             old_buffer.buffer.destroy();
         }
     }
+
+    /// Release the underlying GPU buffer(s), returning their memory to the
+    /// driver.
+    ///
+    /// `GpuBuffer` stores pure GPU data (no CPU backup), so this also resets
+    /// `used_size` and the free list: the buffer is considered empty afterward
+    /// and a fresh allocation will be made on the next
+    /// [`Self::prepare_buffers()`] call.
+    ///
+    /// The `old_buffer` (kept for a pending buffer-to-buffer copy on resize) is
+    /// destroyed as well; any content it held is lost, which is acceptable
+    /// because no consumer should still be reading it (the data is transient,
+    /// regenerated each frame).
+    pub fn deallocate(&mut self) {
+        if let Some(bas) = self.buffer.take() {
+            trace!(
+                "GpuBuffer['{}']::deallocate(): releasing buffer #{:?} ({})",
+                self.label.as_deref().unwrap_or(""),
+                bas.buffer.id(),
+                bas.size,
+            );
+            bas.buffer.destroy();
+        }
+        if let Some(bas) = self.old_buffer.take() {
+            bas.buffer.destroy();
+        }
+        self.used_size = 0;
+        self.free_list.clear();
+    }
 }

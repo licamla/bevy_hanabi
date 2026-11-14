@@ -759,6 +759,23 @@ impl SortBindGroups {
         };
         self.sort_copy_bind_groups.get(&key)
     }
+    
+    /// Remove all sort bind groups that reference the given GPU buffers.
+    ///
+    /// Called when a particle slab is destroyed, so its buffers can actually
+    /// be released by the driver instead of being kept alive by these bind
+    /// groups.
+    pub fn remove_bind_groups_for_buffers(
+        &mut self,
+        particle_buffer: BufferId,
+        indirect_index_buffer: BufferId,
+    ) {
+        self.sort_fill_bind_groups.retain(|k, _| {
+            k.particle != particle_buffer && k.indirect_index != indirect_index_buffer
+        });
+        self.sort_copy_bind_groups
+            .retain(|k, _| k.indirect_index != indirect_index_buffer);
+    }
 }
 
 #[cfg(all(test, feature = "gpu_tests"))]
